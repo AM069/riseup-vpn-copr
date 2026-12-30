@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>net.riseup.vpn</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>RiseupVPN</name>
+  <summary>Easy, fast, and secure VPN service from riseup.net</summary>
+
+  <description>
+    <p>
+      RiseupVPN is a preconfigured build of the open-source Bitmask VPN client
+      developed by the LEAP Encryption Access Project for riseup.net.
+    </p>
+    <p>
+      The service requires no user account or registration, does not keep logs,
+      encrypts your traffic via OpenVPN with leak-prevention firewall rules, and
+      is funded entirely by user donations.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">net.riseup.vpn.desktop</launchable>
+
+  <url type="homepage">https://riseup.net/en/vpn</url>
+  <url type="bugtracker">https://0xacab.org/leap/bitmask-vpn/-/issues</url>
+  <url type="donation">https://riseup.net/en/vpn/donate</url>
+  <url type="vcs-browser">https://0xacab.org/leap/bitmask-vpn</url>
+
+  <developer id="net.riseup">
+    <name>LEAP Encryption Access Project and Riseup</name>
+  </developer>
+
+  <content_rating type="oars-1.1" />
+
+  <categories>
+    <category>Network</category>
+    <category>Security</category>
+  </categories>
+
+  <keywords>
+    <keyword>vpn</keyword>
+    <keyword>privacy</keyword>
+    <keyword>riseup</keyword>
+    <keyword>bitmask</keyword>
+    <keyword>leap</keyword>
+    <keyword>openvpn</keyword>
+  </keywords>
+
+  <releases>
+    <release version="0.25.8" date="2025-08-04" />
+  </releases>
+</component>

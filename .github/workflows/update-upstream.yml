@@ -92,7 +92,7 @@ jobs:
 
           # Update Version and reset Release in spec
           spec = re.sub(r"^(Version:\s*)\S+", rf"\g<1>{latest_ver}", spec, count=1, flags=re.MULTILINE)
-          spec = re.sub(r"^(Release:\s*)\S+", r"\g<1>1%{?dist}", spec, count=1, flags=re.MULTILINE)
+          spec = re.sub(r"^(Release:\s*)\S+", r"\g<1>1%{dist_tag}", spec, count=1, flags=re.MULTILINE)
 
           # Inspect upstream providers/riseup/riseup-ca.crt directly instead of guessing by version.
           # Drop the CA backport patch only if upstream ships at least one currently valid certificate.

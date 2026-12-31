@@ -81,13 +81,16 @@ jobs:
                   raise SystemExit(f"Downloaded file is not a valid RPM archive: {filename}")
               downloaded.append(filename)
 
-          # Download binary RPMs from all succeeded stable Fedora chroots (skip rawhide)
+          # Download binary RPMs from all succeeded stable chroots (skip rawhide)
           chroots = sorted(
               c for c in build.get("chroots", [])
-              if re.fullmatch(r"fedora-\d+-(x86_64|aarch64)", c)
+              if re.fullmatch(
+                  r"(fedora-\d+|epel-\d+|opensuse-leap-[\d.]+|opensuse-tumbleweed)-(x86_64|aarch64)",
+                  c,
+              )
           )
           if not chroots:
-              raise SystemExit("No stable Fedora chroots found on the latest Copr build.")
+              raise SystemExit("No supported stable chroots found on the latest Copr build.")
 
           for chroot in chroots:
               chroot_info = get_json(
@@ -128,24 +131,35 @@ jobs:
                           h.update(chunk)
                   sf.write(f"{h.hexdigest()}  {fname}\n")
 
-          notes = f"""Unofficial Fedora RPM builds of **RiseupVPN {version}**, mirrored directly from [Fedora Copr build #{build_id}](https://copr.fedorainfracloud.org/coprs/build/{build_id}) (`{COPR_OWNER}/{COPR_PROJECT}`).
+          notes = f"""Unofficial RPM builds of **RiseupVPN {version}** for Fedora, RHEL/EPEL 10 (CentOS Stream, AlmaLinux, Rocky Linux), and openSUSE (Tumbleweed & Leap 16), mirrored directly from [Fedora Copr build #{build_id}](https://copr.fedorainfracloud.org/coprs/build/{build_id}) (`{COPR_OWNER}/{COPR_PROJECT}`).
 
-          ### Recommended installation (automatic updates via DNF)
+          ### Recommended installation (automatic updates via Copr)
+
+          **Fedora / RHEL 10 / CentOS Stream 10 / AlmaLinux 10 / Rocky Linux 10:**
 
           ```bash
           sudo dnf copr enable {COPR_OWNER}/{COPR_PROJECT}
           sudo dnf install riseup-vpn
           ```
 
+          **openSUSE Tumbleweed / Leap 16.0:**
+
+          ```bash
+          # Replace opensuse-tumbleweed with opensuse-leap-16.0 on Leap 16
+          sudo zypper addrepo -f https://copr.fedorainfracloud.org/coprs/{COPR_OWNER}/{COPR_PROJECT}/repo/opensuse-tumbleweed/{COPR_OWNER}-{COPR_PROJECT}-opensuse-tumbleweed.repo
+          sudo zypper refresh
+          sudo zypper install riseup-vpn
+          ```
+
           ### Direct RPM installation (offline / manual)
 
-          Download the `.rpm` matching your Fedora release and architecture below (and optionally verify with `sha256sum -c SHA256SUMS`), then install it with DNF:
+          Download the `.rpm` matching your distribution and architecture below (optionally verify with `sha256sum -c SHA256SUMS`), then install it with `dnf` or `zypper`:
 
           ```bash
           sudo dnf install ./riseup-vpn-{version}.fc45.x86_64.rpm
           ```
 
-          > **Note:** Standalone `.rpm` installs do not receive automatic `dnf upgrade` updates. All attached `.rpm` files are GPG-signed by the `{COPR_OWNER}/{COPR_PROJECT}` Copr key.
+          > **Note:** Standalone `.rpm` installs do not receive automatic updates. All attached `.rpm` files are GPG-signed by the `{COPR_OWNER}/{COPR_PROJECT}` Copr key.
           """
           notes = "\n".join(line[10:] if line.startswith("          ") else line for line in notes.splitlines())
           with open("release-notes.md", "w", encoding="utf-8") as nf:

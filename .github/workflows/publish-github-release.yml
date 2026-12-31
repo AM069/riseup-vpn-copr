@@ -1,0 +1,170 @@
+name: Publish Copr RPMs to GitHub Releases
+
+on:
+  schedule:
+    # Run daily at 04:45 UTC (after update-upstream.yml and Copr rebuilds)
+    - cron: '45 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch latest succeeded Copr build and download RPMs
+        id: fetch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import subprocess
+          import urllib.request
+
+          COPR_OWNER = "amatin"
+          COPR_PROJECT = "riseup-vpn"
+          COPR_PACKAGE = "riseup-vpn"
+          HEADERS = {"User-Agent": "riseup-vpn-copr-release-publisher"}
+
+          def get_json(url):
+              req = urllib.request.Request(url, headers=HEADERS)
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          pkg_url = (
+              f"https://copr.fedorainfracloud.org/api_3/package/"
+              f"?ownername={COPR_OWNER}&projectname={COPR_PROJECT}"
+              f"&packagename={COPR_PACKAGE}&with_latest_succeeded_build=true"
+          )
+          pkg = get_json(pkg_url)
+          build = (pkg.get("builds") or {}).get("latest_succeeded")
+          if not build:
+              raise SystemExit("No succeeded Copr build found yet.")
+
+          build_id = build["id"]
+          src_pkg = build["source_package"]
+          version = src_pkg["version"]
+          tag = f"v{version}"
+
+          print(f"Latest succeeded Copr build: #{build_id} ({version})")
+
+          # Skip if this GitHub Release already exists
+          exists = subprocess.run(
+              ["gh", "release", "view", tag, "--repo", os.environ["GITHUB_REPOSITORY"]],
+              capture_output=True,
+          )
+          if exists.returncode == 0:
+              print(f"GitHub Release {tag} already exists; nothing to do.")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write("publish=false\n")
+              raise SystemExit(0)
+
+          out_dir = "release-assets"
+          os.makedirs(out_dir, exist_ok=True)
+          downloaded = []
+
+          def download_rpm(url, filename):
+              dest = os.path.join(out_dir, filename)
+              print(f"Downloading {filename}...")
+              subprocess.run(
+                  ["curl", "-fsSL", "--retry", "3", "--retry-delay", "2", "-o", dest, url],
+                  check=True,
+              )
+              with open(dest, "rb") as f:
+                  magic = f.read(4)
+              if magic != b"\xed\xab\xee\xdb":
+                  raise SystemExit(f"Downloaded file is not a valid RPM archive: {filename}")
+              downloaded.append(filename)
+
+          # Download binary RPMs from all succeeded stable Fedora chroots (skip rawhide)
+          chroots = sorted(
+              c for c in build.get("chroots", [])
+              if re.fullmatch(r"fedora-\d+-(x86_64|aarch64)", c)
+          )
+          if not chroots:
+              raise SystemExit("No stable Fedora chroots found on the latest Copr build.")
+
+          for chroot in chroots:
+              chroot_info = get_json(
+                  f"https://copr.fedorainfracloud.org/api_3/build-chroot/"
+                  f"?build_id={build_id}&chrootname={chroot}"
+              )
+              if chroot_info.get("state") != "succeeded":
+                  print(f"Skipping {chroot} (state={chroot_info.get('state')})")
+                  continue
+              result_url = chroot_info["result_url"].rstrip("/") + "/"
+              built = get_json(
+                  f"https://copr.fedorainfracloud.org/api_3/build-chroot/built-packages/"
+                  f"?build_id={build_id}&chrootname={chroot}"
+              )
+              for p in built.get("packages", []):
+                  if p.get("arch") == "src":
+                      continue
+                  rpm_name = f"{p['name']}-{p['version']}-{p['release']}.{p['arch']}.rpm"
+                  download_rpm(result_url + rpm_name, rpm_name)
+
+          # Include the source RPM
+          srpm_url = src_pkg.get("url")
+          if srpm_url:
+              srpm_name = os.path.basename(srpm_url)
+              download_rpm(srpm_url, srpm_name)
+
+          if not downloaded:
+              raise SystemExit("No RPM files were downloaded.")
+
+          # Generate SHA256SUMS
+          downloaded.sort()
+          sums_path = os.path.join(out_dir, "SHA256SUMS")
+          with open(sums_path, "w", encoding="utf-8") as sf:
+              for fname in downloaded:
+                  h = hashlib.sha256()
+                  with open(os.path.join(out_dir, fname), "rb") as rf:
+                      for chunk in iter(lambda: rf.read(65536), b""):
+                          h.update(chunk)
+                  sf.write(f"{h.hexdigest()}  {fname}\n")
+
+          notes = f"""Unofficial Fedora RPM builds of **RiseupVPN {version}**, mirrored directly from [Fedora Copr build #{build_id}](https://copr.fedorainfracloud.org/coprs/build/{build_id}) (`{COPR_OWNER}/{COPR_PROJECT}`).
+
+          ### Recommended installation (automatic updates via DNF)
+
+          ```bash
+          sudo dnf copr enable {COPR_OWNER}/{COPR_PROJECT}
+          sudo dnf install riseup-vpn
+          ```
+
+          ### Direct RPM installation (offline / manual)
+
+          Download the `.rpm` matching your Fedora release and architecture below (and optionally verify with `sha256sum -c SHA256SUMS`), then install it with DNF:
+
+          ```bash
+          sudo dnf install ./riseup-vpn-{version}.fc45.x86_64.rpm
+          ```
+
+          > **Note:** Standalone `.rpm` installs do not receive automatic `dnf upgrade` updates. All attached `.rpm` files are GPG-signed by the `{COPR_OWNER}/{COPR_PROJECT}` Copr key.
+          """
+          notes = "\n".join(line[10:] if line.startswith("          ") else line for line in notes.splitlines())
+          with open("release-notes.md", "w", encoding="utf-8") as nf:
+              nf.write(notes.strip() + "\n")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("publish=true\n")
+              out.write(f"tag={tag}\n")
+              out.write(f"version={version}\n")
+          PY
+
+      - name: Create GitHub Release with Copr-signed RPM assets
+        if: steps.fetch.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.fetch.outputs.tag }}" \
+            --repo "${{ github.repository }}" \
+            --title "RiseupVPN ${{ steps.fetch.outputs.version }}" \
+            --notes-file release-notes.md \
+            release-assets/*.rpm \
+            release-assets/SHA256SUMS

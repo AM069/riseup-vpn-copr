@@ -17,7 +17,7 @@ sudo dnf copr enable amatin/riseup-vpn
 sudo dnf install riseup-vpn
 ```
 
-After you enable the repository, RiseupVPN also appears in GNOME Software and KDE Discover through the bundled AppStream metadata (`net.riseup.vpn.metainfo.xml`).
+After you enable the repository, RiseupVPN also appears in GNOME Software and KDE Discover through the bundled AppStream metadata (`net.riseup.vpn.metainfo.xml`). If you prefer an offline install without enabling Copr, you can download the Copr-signed `.rpm` packages from [GitHub Releases](https://github.com/AM069/riseup-vpn-copr/releases).
 
 ## What makes this package clean
 

@@ -1,6 +1,8 @@
 %global upstream_name bitmask-vpn
 %global upstream_url  https://github.com/leapcode/%{upstream_name}
 %global debug_package %{nil}
+# Disable LTO because libgoshim.a is a Go c-archive linked into the Qt6 binary
+%global _lto_cflags   %{nil}
 %{!?_metainfodir: %global _metainfodir %{_datadir}/metainfo}
 
 %if 0%{?suse_version}
@@ -15,7 +17,7 @@
 
 Name:           riseup-vpn
 Version:        0.25.8
-Release:        2%{dist_tag}
+Release:        3%{dist_tag}
 Summary:        Easy, fast, and secure VPN service from riseup.net
 
 License:        GPL-3.0-or-later
@@ -87,6 +89,13 @@ sed -i '1s|^#!/usr/bin/env python3|#!/usr/bin/python3|' pkg/pickle/helpers/bitma
 # distributions with either separate /usr/sbin or unified /usr/sbin -> /usr/bin
 sed -i 's|/usr/sbin/bitmask-root|%{_sbindir}/bitmask-root|g' pkg/pickle/helpers/se.leap.bitmask.policy
 
+# Honor distro compiler and linker hardening flags (PIE, RELRO, FORTIFY_SOURCE, stack-protector)
+cat >> bitmask.pro <<'EOF'
+QMAKE_CFLAGS_RELEASE += $$(RPM_OPT_FLAGS)
+QMAKE_CXXFLAGS_RELEASE += $$(RPM_OPT_FLAGS)
+QMAKE_LFLAGS_RELEASE += $$(RPM_LD_FLAGS)
+EOF
+
 %build
 export PROVIDER=riseup
 export VENDOR_PATH=providers
@@ -95,6 +104,14 @@ export RELEASE=yes
 export PATH="%{_libdir}/qt6/bin:%{_libexecdir}/qt6:${PATH}"
 export QMAKE="$(command -v qmake6)"
 export LRELEASE="$(command -v lrelease6 || command -v lrelease || echo %{_libdir}/qt6/bin/lrelease)"
+
+%if 0%{?suse_version}
+export RPM_OPT_FLAGS="%{optflags}"
+export RPM_LD_FLAGS="-Wl,-z,relro -Wl,-z,now -pie"
+%else
+export RPM_OPT_FLAGS="%{optflags}"
+export RPM_LD_FLAGS="%{?build_ldflags}"
+%endif
 
 # Offline Go build using the upstream vendored dependencies
 export GOTOOLCHAIN=local
@@ -160,6 +177,9 @@ appstreamcli validate --no-net %{buildroot}%{_metainfodir}/net.riseup.vpn.metain
 %{_metainfodir}/net.riseup.vpn.metainfo.xml
 
 %changelog
+* Thu Dec 31 2026 AM069 <47285814+AM069@users.noreply.github.com> - 0.25.8-3
+- Honor distro compiler and linker hardening flags (PIE, Full RELRO, FORTIFY_SOURCE)
+
 * Thu Dec 31 2026 AM069 <47285814+AM069@users.noreply.github.com> - 0.25.8-2
 - Add EPEL 10 (RHEL/CentOS/Alma/Rocky 10) and openSUSE (Tumbleweed/Leap 16) support
 
